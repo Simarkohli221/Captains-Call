@@ -1,0 +1,9 @@
+DROP VIEW IF EXISTS evaluation_inputs;
+DROP TABLE IF EXISTS actual_decisions;
+DROP TABLE IF EXISTS ai_evaluations;
+DROP TABLE IF EXISTS decision_reasons;
+DROP TABLE IF EXISTS captain_decisions;
+DROP TABLE IF EXISTS match_snapshots;
+DROP FUNCTION IF EXISTS guard_decision_child();
+DROP FUNCTION IF EXISTS guard_captain_decision();
+DROP FUNCTION IF EXISTS check_snapshot_statistics_cutoff();

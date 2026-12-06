@@ -1,0 +1,4 @@
+DROP TABLE IF EXISTS player_statistics;
+DROP TABLE IF EXISTS deliveries;
+DROP TABLE IF EXISTS matches;
+DROP TABLE IF EXISTS players;

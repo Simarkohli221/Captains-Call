@@ -1,0 +1,38 @@
+# Render Blueprint for the Captain's Call backend API.
+# Nothing is created until you choose "New > Blueprint" in the Render dashboard
+# (or create the web service by hand with the same values).
+# Secrets are marked sync: false, so Render asks for them and they never live in Git.
+services:
+  - type: web
+    name: captains-call-api
+    runtime: node
+    plan: free
+    region: singapore # keep the database in the same region (Neon: AWS ap-southeast-1)
+    # Repository root (not backend/): the npm workspace lockfile lives here.
+    buildCommand: npm ci --include=dev && npm run build -w backend
+    startCommand: node backend/dist/server.js
+    healthCheckPath: /api/health
+    autoDeploy: true
+    buildFilter:
+      paths:
+        - backend/**
+        - package.json
+        - package-lock.json
+        - render.yaml
+      ignoredPaths:
+        - backend/test/**
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: CORS_ORIGINS # e.g. https://captains-call.vercel.app (no trailing slash)
+        sync: false
+      - key: DATABASE_URL # DIRECT (non-pooled) connection string with ?sslmode=require
+        sync: false
+      - key: DATABASE_SSL
+        value: "true"
+      - key: DATABASE_POOL_MAX
+        value: "5"
+      - key: GEMINI_API_KEY
+        sync: false

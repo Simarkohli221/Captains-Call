@@ -1,0 +1,64 @@
+@import 'tailwindcss';
+
+/*
+ * Captain's Call design tokens (Tailwind v4, CSS-first configuration).
+ * Every token here becomes a utility, e.g. bg-surface-900, text-ink-muted,
+ * border-line, text-pitch-400, font-display.
+ *
+ * Palette: a near-black "night match" surface with a restrained pitch-green
+ * accent. Leather red and trophy gold are semantic, not decorative.
+ */
+@theme {
+  /* Typography */
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Barlow Condensed', 'Inter', ui-sans-serif, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Surfaces (darkest → lightest) */
+  --color-surface-950: #090c0b;
+  --color-surface-900: #0f1412;
+  --color-surface-800: #161d1a;
+  --color-surface-700: #1f2824;
+
+  /* Lines & dividers */
+  --color-line: #26302c;
+  --color-line-strong: #34403b;
+
+  /* Text */
+  --color-ink: #e8eeea;
+  --color-ink-secondary: #a6b3ad;
+  --color-ink-muted: #6e7b75;
+
+  /* Primary accent — pitch green */
+  --color-pitch-300: #6fe0a3;
+  --color-pitch-400: #34c77b;
+  --color-pitch-500: #22a565;
+  --color-pitch-600: #1b8551;
+  --color-pitch-950: #0c2418;
+
+  /* Semantic accents */
+  --color-leather-400: #e0665b; /* errors, wickets, negative swings */
+  --color-leather-950: #2a1210;
+  --color-trophy-400: #d9b25a; /* highlights, Cricket IQ milestones */
+  --color-trophy-950: #2a2210;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-surface-950 font-sans text-ink antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+
+  /* Tabular figures everywhere numbers line up: scores, overs, economy. */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-pitch-400;
+  }
+}

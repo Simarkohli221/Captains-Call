@@ -1,0 +1,1 @@
+DROP INDEX captain_decisions_participant_locked_idx;

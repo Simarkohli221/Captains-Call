@@ -1,0 +1,55 @@
+# ── Dependencies ─────────────────────────────────────────────
+node_modules/
+
+# ── Build output ─────────────────────────────────────────────
+dist/
+build/
+*.tsbuildinfo
+.vite/
+
+# ── Environment & secrets (never commit real values) ─────────
+.env
+.env.*
+!.env.example
+!.env.production.example
+*.pem
+*.key
+
+# ── Database dumps & local database files (never commit data) ─
+*.dump
+*.backup
+*.sql.gz
+*.sqlite
+*.sqlite3
+*.db
+
+# ── Logs ─────────────────────────────────────────────────────
+logs/
+*.log
+npm-debug.log*
+
+# ── Python ───────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ── Data pipeline artefacts (raw downloads & generated output) ─
+data-pipeline/data/raw/*
+data-pipeline/data/processed/*
+!data-pipeline/data/raw/.gitkeep
+!data-pipeline/data/processed/.gitkeep
+
+# ── Tooling / OS ─────────────────────────────────────────────
+.vercel/
+coverage/
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.neon
