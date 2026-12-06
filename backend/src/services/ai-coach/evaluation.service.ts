@@ -134,8 +134,11 @@ export async function generateValidatedEvaluation(
         error instanceof InvalidModelResponseError || (error instanceof EvaluatorError && RETRYABLE.has(error.kind));
       // Operator diagnostics. Only our own classified messages and validation
       // paths are logged: never the API key, the prompt or the model's raw text.
+      // error.detail is Google's error status/reason/message, already redacted
+      // and capped by googleErrorDetail; it is logged here and never returned.
       if (error instanceof EvaluatorError) {
-        console.warn(`[ai-coach] attempt ${attempt}/${deps.maxAttempts} failed (${error.kind}): ${error.message}`);
+        const detail = error.detail ? ` [google: ${error.detail}]` : '';
+        console.warn(`[ai-coach] attempt ${attempt}/${deps.maxAttempts} failed (${error.kind}): ${error.message}${detail}`);
       } else if (error instanceof InvalidModelResponseError) {
         console.warn(`[ai-coach] attempt ${attempt}/${deps.maxAttempts} failed (invalid_response): ${error.issues.slice(0, 3).join('; ')}`);
       }

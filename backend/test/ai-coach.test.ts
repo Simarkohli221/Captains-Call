@@ -9,7 +9,14 @@ import {
   serializeContext,
 } from '../src/services/ai-coach/evaluation-context.js';
 import { InvalidModelResponseError, validateModelResponse } from '../src/services/ai-coach/evaluation-response.js';
-import { EvaluatorError, classifyGeminiError, retryAfterFrom } from '../src/services/ai-coach/gemini-evaluator.js';
+import {
+  EvaluatorError,
+  MAX_ERROR_DETAIL_LENGTH,
+  classifyGeminiError,
+  googleErrorDetail,
+  redactCredentials,
+  retryAfterFrom,
+} from '../src/services/ai-coach/gemini-evaluator.js';
 import { evaluationFailure, generateValidatedEvaluation } from '../src/services/ai-coach/evaluation.service.js';
 import { HttpError } from '../src/middleware/error-handler.js';
 import { RUBRIC_VERSION, qualityForTotal, systemInstruction, userPrompt } from '../src/services/ai-coach/rubric.js';
@@ -416,6 +423,119 @@ describe('Gemini error handling', () => {
       assert.ok(!http.message.includes('secret raw output'));
     }
     assert.equal(evaluationFailure(new EvaluatorError('rate_limited', 'x', 30)).retryAfterSeconds, 30);
+  });
+});
+
+describe('Gemini error diagnostics (server logs only)', () => {
+  // Built at runtime so no key-shaped literal sits in the repository.
+  const FAKE_KEY = ['AIza', 'Sy', 'FAKEfake0123456789'.repeat(2)].join('');
+  // What the SDK puts in ApiError.message: JSON.stringify(<Google error body>).
+  const googleBody = (status: string, message: string, reasons: string[] = []) =>
+    JSON.stringify({
+      error: {
+        code: 400,
+        message,
+        status,
+        details: reasons.map((reason) => ({ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason, domain: 'googleapis.com' })),
+      },
+    });
+  const apiError = (status: number, message: string) => new ApiError({ status, message });
+
+  it('extracts status, reason and message from an HTTP 400 body', () => {
+    const error = classifyGeminiError(
+      apiError(400, googleBody('FAILED_PRECONDITION', 'User location is not supported for the API use.', ['LOCATION_NOT_SUPPORTED'])),
+    );
+    assert.equal(error.kind, 'configuration');
+    assert.equal(error.message, 'The AI service rejected the configured API key or model (HTTP 400)');
+    assert.equal(
+      error.detail,
+      'HTTP 400 FAILED_PRECONDITION reason=LOCATION_NOT_SUPPORTED message=User location is not supported for the API use.',
+    );
+  });
+
+  it('keeps FAILED_PRECONDITION and INVALID_ARGUMENT distinguishable', () => {
+    const precondition = googleErrorDetail(googleBody('FAILED_PRECONDITION', 'Billing required.'), 400);
+    const invalid = googleErrorDetail(
+      googleBody('INVALID_ARGUMENT', 'Invalid JSON payload received. Unknown name "responseJsonSchema".'),
+      400,
+    );
+    assert.match(precondition ?? '', /^HTTP 400 FAILED_PRECONDITION message=Billing required\.$/);
+    assert.match(invalid ?? '', /^HTTP 400 INVALID_ARGUMENT message=Invalid JSON payload received\. Unknown name "responseJsonSchema"\.$/);
+    // Streaming errors are prefixed by the SDK.
+    assert.match(googleErrorDetail(`got status: INVALID_ARGUMENT. ${googleBody('INVALID_ARGUMENT', 'bad')}`, 400) ?? '', /INVALID_ARGUMENT message=bad$/);
+    // Duplicate reasons are listed once.
+    assert.match(googleErrorDetail(googleBody('INVALID_ARGUMENT', 'x', ['API_KEY_INVALID', 'API_KEY_INVALID'])) ?? '', /reason=API_KEY_INVALID message/);
+  });
+
+  it('redacts API keys and credential-like strings', () => {
+    const detail = classifyGeminiError(
+      apiError(400, googleBody('INVALID_ARGUMENT', `API key not valid: ${FAKE_KEY} (url ...?key=${FAKE_KEY}&alt=sse)`, ['API_KEY_INVALID'])),
+    ).detail;
+    assert.ok(detail);
+    assert.ok(!detail.includes(FAKE_KEY), 'API key removed');
+    assert.ok(!detail.includes('FAKEfake'), 'no fragment of the key remains');
+    assert.match(detail, /\[REDACTED\]/);
+
+    const redacted = redactCredentials(
+      'Authorization: Bearer ya29.a0AfH6abc x-goog-api-key: "s3cr3t-value" token=abc123 password=hunter2 postgres://app:pw123@db.example/neondb',
+    );
+    for (const secret of ['ya29.a0AfH6abc', 's3cr3t-value', 'abc123', 'hunter2', 'pw123']) {
+      assert.ok(!redacted.includes(secret), secret);
+    }
+    assert.ok(redacted.includes('postgres://app:[REDACTED]@db.example/neondb'));
+  });
+
+  it('caps the detail at 300 characters on a single line', () => {
+    const detail = googleErrorDetail(googleBody('INVALID_ARGUMENT', `${'a'.repeat(1_000)}\n[ai-coach] forged log line`), 400);
+    assert.equal(MAX_ERROR_DETAIL_LENGTH, 300);
+    assert.ok(detail);
+    assert.equal(detail.length, 300);
+    assert.ok(detail.endsWith('…'));
+    assert.ok(!/[\r\n]/.test(detail));
+    assert.ok(!/[\r\n]/.test(googleErrorDetail(googleBody('INVALID_ARGUMENT', 'one\ntwo\r\nthree'), 400) ?? ''));
+  });
+
+  it('copes with missing or malformed error bodies', () => {
+    assert.equal(googleErrorDetail('', undefined), undefined);
+    assert.equal(googleErrorDetail('   '), undefined);
+    assert.equal(googleErrorDetail('', 400), 'HTTP 400');
+    assert.equal(googleErrorDetail('{not json', 400), 'HTTP 400 raw={not json');
+    assert.equal(googleErrorDetail('Bad Request', 400), 'HTTP 400 raw=Bad Request');
+    assert.equal(googleErrorDetail('{"error":"just a string"}', 400), 'HTTP 400 raw={"error":"just a string"}');
+    assert.equal(googleErrorDetail('{"error":{}}', 400), 'HTTP 400');
+    assert.equal(googleErrorDetail('{"error":{"status":7,"message":null,"details":"nope"}}', 400), 'HTTP 400');
+    assert.equal(googleErrorDetail('null', 404), 'HTTP 404 raw=null');
+    // A non-Google failure still classifies; the detail is redacted text only.
+    const network = classifyGeminiError(new TypeError(`fetch failed for key=${FAKE_KEY}`));
+    assert.equal(network.kind, 'unavailable');
+    assert.ok(!network.detail?.includes(FAKE_KEY));
+    assert.equal(classifyGeminiError(apiError(400, '')).detail, 'HTTP 400');
+  });
+
+  it('logs the detail but never returns it to the client', async () => {
+    const detail = 'HTTP 400 FAILED_PRECONDITION reason=LOCATION_NOT_SUPPORTED message=User location is not supported';
+    const error = new EvaluatorError('configuration', 'The AI service rejected the configured API key or model (HTTP 400)', undefined, detail);
+
+    const http = evaluationFailure(error);
+    assert.equal(http.status, 503);
+    assert.equal(http.code, 'AI_CONFIGURATION_ERROR');
+    assert.equal(http.message, 'The AI coach is misconfigured on the server: the Gemini API key or model was rejected.');
+    assert.ok(!JSON.stringify({ ...http, message: http.message }).includes('LOCATION_NOT_SUPPORTED'));
+
+    const logged: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => void logged.push(args.map(String).join(' '));
+    try {
+      await assert.rejects(
+        generateValidatedEvaluation(new MockEvaluator(error), CONTEXT_JSON, { maxAttempts: 2, sleep: async () => undefined }),
+        { code: 'AI_CONFIGURATION_ERROR' },
+      );
+    } finally {
+      console.warn = originalWarn;
+    }
+    assert.deepEqual(logged, [
+      `[ai-coach] attempt 1/2 failed (configuration): The AI service rejected the configured API key or model (HTTP 400) [google: ${detail}]`,
+    ]);
   });
 });
 
